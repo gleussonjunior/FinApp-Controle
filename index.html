@@ -643,6 +643,10 @@
             <div class="resumo-card" style="grid-column:1/-1;"><div class="resumo-card-label">Saldo</div><div class="resumo-card-value" id="graficoSaldo">R$ 0,00</div></div>
         </div>
         <div class="chart-container" style="margin-bottom:16px;">
+            <div class="chart-title">Gastos por Categoria (fixos + variáveis)</div>
+            <div id="wrapChartGeral" style="position:relative;"><canvas id="canvasGraficoGeral"></canvas></div>
+        </div>
+        <div class="chart-container" style="margin-bottom:16px;">
             <div class="chart-title">Gastos Variáveis por Categoria</div>
             <div class="filtro-fixos">
                 <button class="filtro-btn active" data-filtro-var="geral">Geral</button>
@@ -817,16 +821,17 @@
     const SUPABASE_URL = 'https://nsuawtxahbsivvhgxqlb.supabase.co';
     const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5zdWF3dHhhaGJzaXZ2aGd4cWxiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0NDQxNTcsImV4cCI6MjA5NjAyMDE1N30.y0mEk8Iee5xXpVr7wUgrqYIDKNLUDSZfxdetsDYbNnE';
 
-    const CATEGORIAS_FIXOS = ['Parcelas','Educação','Saúde','Assinaturas','Storage','Telefonia','Moradia','Outros'];
+    const CATEGORIAS_FIXOS = ['Parcelas','Empréstimos','Moradia','Educação','Saúde','Pets','Transporte','Assinaturas','Storage','Telefonia','Outros'];
     const COR_CATEGORIA_FIXO = {
         'Parcelas':'#f59e0b','Educação':'#3b82f6','Saúde':'#10b981',
         'Assinaturas':'#8b5cf6','Storage':'#06b6d4','Telefonia':'#6366f1',
-        'Moradia':'#b45309','Outros':'#9ca3af'
+        'Moradia':'#b45309','Empréstimos':'#dc2626','Pets':'#ec4899',
+        'Transporte':'#84cc16','Outros':'#9ca3af'
     };
     const CATEGORIAS = {
         casal: ['Transporte', 'Mercado', 'Marmita', 'Saídas', 'Compras', 'Farmácia', 'Pets', 'Outros'],
         dela:  ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Outros'],
-        gle:   ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Outros']
+        gle:   ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Pets', 'Empréstimos', 'Outros']
     };
     const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                    'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -849,6 +854,7 @@
     let anoGrafico = new Date().getFullYear();
     let chartVarInstance = null;
     let chartFixosInstance = null;
+    let chartGeralInstance = null;
     let receitaCasal = false;
     let suportaAno = false;          // vira true se as tabelas tiverem a coluna "ano"
     let cacheVariaveis = [];
@@ -1677,6 +1683,7 @@
         document.getElementById('graficosOverlay').classList.remove('active');
         if (chartVarInstance)   { chartVarInstance.destroy();   chartVarInstance   = null; }
         if (chartFixosInstance) { chartFixosInstance.destroy(); chartFixosInstance = null; }
+        if (chartGeralInstance) { chartGeralInstance.destroy(); chartGeralInstance = null; }
     }
 
     function atualizarMesGraficoLabel() {
@@ -1725,6 +1732,7 @@
             renderizarChartVar(varMes);
             window._fixosMesGrafico = fixosMes;
             renderizarChartFixos(fixosMes);
+            renderizarChartGeral(fixosMes, varMes);
         } catch(e) { console.error('carregarDadosGrafico:', e); }
     }
 
@@ -1754,6 +1762,27 @@
                 options: { responsive: true, maintainAspectRatio: false, cutout: '55%', plugins: { legend: { display: true, position: 'bottom', labels: { font: { size: 11 }, padding: 12, boxWidth: 14 } }, tooltip: { callbacks: { label: c => { const total = c.dataset.data.reduce((a,b)=>a+b,0); return ` R$ ${Number(c.raw).toFixed(2).replace('.',',')} (${((c.raw/total)*100).toFixed(1)}%)`; } } } } }
             });
         }
+    }
+
+    // Soma fixos + variáveis pela mesma categoria (ex: Pets fixo + Pets variável)
+    function renderizarChartGeral(fixosMes, varMes) {
+        if (chartGeralInstance) { chartGeralInstance.destroy(); chartGeralInstance = null; }
+        const cats = {};
+        [...fixosMes, ...varMes].forEach(i => { const c = i.categoria || 'Outros'; cats[c] = (cats[c] || 0) + Number(i.valor); });
+        const sorted = Object.entries(cats).sort((a,b) => b[1]-a[1]);
+        const wrap = document.getElementById('wrapChartGeral');
+        if (!sorted.length) {
+            wrap.innerHTML = '<div class="empty-state" style="padding:40px 0">Sem gastos neste mês</div>';
+            wrap.style.height = 'auto';
+            return;
+        }
+        wrap.style.height = '300px';
+        wrap.innerHTML = '<canvas id="canvasGraficoGeral"></canvas>';
+        chartGeralInstance = new Chart(document.getElementById('canvasGraficoGeral').getContext('2d'), {
+            type: 'doughnut',
+            data: { labels: sorted.map(([k]) => k), datasets: [{ data: sorted.map(([,v]) => v), backgroundColor: sorted.map(([k], i) => COR_CATEGORIA_FIXO[k] || CORES_GRAFICO[i % CORES_GRAFICO.length]), borderWidth: 2, borderColor: '#fff', hoverOffset: 8 }] },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '55%', plugins: { legend: { display: true, position: 'bottom', labels: { font: { size: 11 }, padding: 12, boxWidth: 14 } }, tooltip: { callbacks: { label: c => { const total = c.dataset.data.reduce((a,b)=>a+b,0); return ` R$ ${Number(c.raw).toFixed(2).replace('.',',')} (${((c.raw/total)*100).toFixed(1)}%)`; } } } } }
+        });
     }
 
     function renderizarChartFixos(fixosMes) {
@@ -1811,7 +1840,7 @@
     // Divisão 50/20/30 (regra 50/30/20 no modo "saindo das dívidas")
     const GRUPOS_META = [
         { id: 'essenciais', nome: 'Essenciais', teto: 50, sub: 'Até 50% da renda',
-          fixos: ['Moradia','Telefonia','Saúde','Educação'],
+          fixos: ['Moradia','Telefonia','Saúde','Educação','Pets','Transporte'],
           vars:  ['Mercado','Transporte','Farmácia','Saúde','Educação','Pets','Marmita'] },
         { id: 'estilo', nome: 'Estilo de vida', teto: 20, sub: 'Até 20% da renda',
           fixos: ['Assinaturas','Storage','Outros'],
@@ -1837,6 +1866,7 @@
         if (item.tipo === 'dela') return { grupo: 'dividas', cat: CAT_LIA };
         const cat = item.categoria || 'Outros';
         if (ehFixo && cat === 'Parcelas') return { grupo: 'dividas', cat: 'Parcelas' };
+        if (cat === 'Empréstimos') return { grupo: 'dividas', cat: 'Empréstimos' };
         const g = GRUPOS_META.find(g => (ehFixo ? g.fixos : g.vars)?.includes(cat));
         return { grupo: g ? g.id : 'estilo', cat };
     }
@@ -2027,8 +2057,9 @@
             if (g.minimo) {
                 const parcelas = atual.dividas['Parcelas'] || 0;
                 const lia = atual.dividas[CAT_LIA] || 0;
+                const emprestimos = atual.dividas['Empréstimos'] || 0;
                 const disponivel = renda - somaG('essenciais') - somaG('estilo');
-                const livre = disponivel - parcelas - lia;
+                const livre = disponivel - parcelas - emprestimos - lia;
                 const nv = disponivel >= metaGrupo ? 'ok' : disponivel >= metaGrupo * 0.5 ? 'alerta' : 'estourou';
                 html += `
                 <div class="card">
@@ -2039,6 +2070,7 @@
                     <div class="meta-bar ${nv}"><i style="width:${largura(Math.max(disponivel, 0), metaGrupo)}%"></i></div>
                     <div style="margin-top:8px;">
                         <div class="meta-linha"><span>Parcelas</span><span>${fmt(parcelas)}</span></div>
+                        <div class="meta-linha"><span>Empréstimos</span><span>${fmt(emprestimos)}</span></div>
                         <div class="meta-linha"><span>${CAT_LIA}</span><span>${fmt(lia)}</span></div>
                         <div class="meta-linha"><span>Livre para adiantar dívidas ou guardar</span><span style="color:${livre >= 0 ? 'var(--success)' : 'var(--danger)'}">${fmt(livre)}</span></div>
                     </div>
