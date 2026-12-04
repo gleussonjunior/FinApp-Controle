@@ -748,7 +748,7 @@
         <div class="form-group"><label>Categoria</label><div class="category-select" id="categoriaEditarVarSelect"></div></div>
         <div class="form-group"><label>Valor (R$)</label><input type="number" id="editarVarValor" placeholder="0,00" step="0.01" min="0"></div>
         <div class="form-group"><label>Descrição</label><input type="text" id="editarVarDescricao" placeholder="Ex: Supermercado"></div>
-        <div class="form-group"><label>Mês</label><select id="editarVarMes"></select></div>
+        <div class="form-group"><label>Data</label><input type="date" id="editarVarData"></div>
         <button class="btn" id="btnSalvarEditarVar">Salvar</button>
     </div>
 </div>
@@ -821,17 +821,17 @@
     const SUPABASE_URL = 'https://nsuawtxahbsivvhgxqlb.supabase.co';
     const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5zdWF3dHhhaGJzaXZ2aGd4cWxiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0NDQxNTcsImV4cCI6MjA5NjAyMDE1N30.y0mEk8Iee5xXpVr7wUgrqYIDKNLUDSZfxdetsDYbNnE';
 
-    const CATEGORIAS_FIXOS = ['Parcelas','Empréstimos','Moradia','Educação','Saúde','Pets','Transporte','Assinaturas','Storage','Telefonia','Outros'];
+    const CATEGORIAS_FIXOS = ['Parcelas','Empréstimos','Moradia','Casa','Educação','Saúde','Pets','Transporte','Assinaturas','Storage','Telefonia','Outros'];
     const COR_CATEGORIA_FIXO = {
         'Parcelas':'#f59e0b','Educação':'#3b82f6','Saúde':'#10b981',
         'Assinaturas':'#8b5cf6','Storage':'#06b6d4','Telefonia':'#6366f1',
         'Moradia':'#b45309','Empréstimos':'#dc2626','Pets':'#ec4899',
-        'Transporte':'#84cc16','Outros':'#9ca3af'
+        'Transporte':'#84cc16','Casa':'#0d9488','Outros':'#9ca3af'
     };
     const CATEGORIAS = {
-        casal: ['Transporte', 'Mercado', 'Marmita', 'Saídas', 'Compras', 'Farmácia', 'Pets', 'Outros'],
+        casal: ['Transporte', 'Mercado', 'Marmita', 'Casa', 'Saídas', 'Compras', 'Farmácia', 'Pets', 'Outros'],
         dela:  ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Outros'],
-        gle:   ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Pets', 'Empréstimos', 'Outros']
+        gle:   ['Transporte', 'Saúde', 'Farmácia', 'Educação', 'Assinaturas', 'Compras', 'Saídas', 'Pets', 'Casa', 'Empréstimos', 'Outros']
     };
     const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                    'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -1299,11 +1299,14 @@
         renderCategoriasEditarVar(tipoEditarVar, v.categoria || 'Outros');
         document.getElementById('editarVarValor').value     = v.valor;
         document.getElementById('editarVarDescricao').value = v.descricao || '';
-        preencherMeses('editarVarMes');
-        document.getElementById('editarVarMes').value = ehLegado(v.mes) ? mesAtual : Number(v.mes);
+        // Data de lançamento (sem data: dia 1 do mês do item)
+        const dl = dataLancamento(v.criado) || new Date(ehLegado(v.mes) ? anoAtual : anoDe(v), ehLegado(v.mes) ? mesAtual : Number(v.mes), 1, 12);
+        varEditandoCriado = dl;
+        document.getElementById('editarVarData').value = `${dl.getFullYear()}-${String(dl.getMonth()+1).padStart(2,'0')}-${String(dl.getDate()).padStart(2,'0')}`;
         document.getElementById('modalEditarVar').classList.add('active');
     }
 
+    let varEditandoCriado = null;
     function fecharModalEditarVar() {
         document.getElementById('modalEditarVar').classList.remove('active');
         varEditandoId = null;
@@ -1314,15 +1317,19 @@
         const categoria = catSelecionada ? catSelecionada.textContent : '';
         const valor     = parseFloat(document.getElementById('editarVarValor').value);
         const descricao = document.getElementById('editarVarDescricao').value.trim();
-        const mesEl     = document.getElementById('editarVarMes');
-        const mesEscolhido = mesEl ? parseInt(mesEl.value) : mesAtual;
+        const dataStr   = document.getElementById('editarVarData').value;
         if (!categoria) { mostrarAlerta('⚠️ Selecione a categoria', 'error'); return; }
         if (!valor)     { mostrarAlerta('⚠️ Preencha o valor', 'error');      return; }
         if (!descricao) { mostrarAlerta('⚠️ Preencha a descrição', 'error');  return; }
+        if (!dataStr)   { mostrarAlerta('⚠️ Escolha a data', 'error');        return; }
+        // Novo dia mantendo o horário original; mês e ano seguem a data
+        const [aa, mm, dd] = dataStr.split('-').map(Number);
+        const base = varEditandoCriado || new Date();
+        const novaData = new Date(aa, mm - 1, dd, base.getHours(), base.getMinutes(), base.getSeconds());
         const btn = document.getElementById('btnSalvarEditarVar');
         carregando(btn, true);
         try {
-            const { error } = await db.from('variaveis').update({ tipo: tipoEditarVar, categoria, valor, descricao, mes: isNaN(mesEscolhido) ? mesAtual : mesEscolhido }).eq('id', varEditandoId);
+            const { error } = await db.from('variaveis').update(comAno({ tipo: tipoEditarVar, categoria, valor, descricao, mes: mm - 1, criado: novaData.toISOString() }, aa)).eq('id', varEditandoId);
             if (error) throw error;
             mostrarConfirmacao('Gasto atualizado!', `${descricao} · ${fmt(valor)}`);
             fecharModalEditarVar();
@@ -1840,8 +1847,8 @@
     // Divisão 50/20/30 (regra 50/30/20 no modo "saindo das dívidas")
     const GRUPOS_META = [
         { id: 'essenciais', nome: 'Essenciais', teto: 50, sub: 'Até 50% da renda',
-          fixos: ['Moradia','Telefonia','Saúde','Educação','Pets','Transporte'],
-          vars:  ['Mercado','Transporte','Farmácia','Saúde','Educação','Pets','Marmita'] },
+          fixos: ['Moradia','Casa','Telefonia','Saúde','Educação','Pets','Transporte'],
+          vars:  ['Mercado','Transporte','Farmácia','Saúde','Educação','Pets','Marmita','Casa'] },
         { id: 'estilo', nome: 'Estilo de vida', teto: 20, sub: 'Até 20% da renda',
           fixos: ['Assinaturas','Storage','Outros'],
           vars:  ['Saídas','Compras','Assinaturas','Outros'] },
