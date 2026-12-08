@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>FinApp · Dados</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: Inter, system-ui, sans-serif; background: #e9eef9; color: #1b2440; font-size: 14px; }
+  header { background: linear-gradient(135deg, #1a3a9e, #2554d6); color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 18px; font-weight: 700; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 2px 10px rgba(26,58,158,.08); margin-bottom: 16px; }
+  #login { max-width: 360px; margin: 60px auto; }
+  #login h2 { font-size: 18px; margin-bottom: 12px; }
+  input, select, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #cfd8ee; }
+  #login input { width: 100%; margin-bottom: 10px; }
+  button { background: #2554d6; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+  button.sec { background: #eef2fb; color: #1a3a9e; }
+  .erro { color: #d6343a; margin-top: 8px; min-height: 18px; }
+  .abas { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .abas button { background: #fff; color: #1a3a9e; border: 1px solid #cfd8ee; }
+  .abas button.ativa { background: #2554d6; color: #fff; border-color: #2554d6; }
+  .filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .resumo { font-weight: 600; margin-left: auto; }
+  .tabela { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #edf1fa; white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; color: #5b6789; background: #f6f8fd; position: sticky; top: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FinApp · Dados (somente leitura)</h1>
+  <button id="sair" class="sec" hidden>Sair</button>
+</header>
+<main>
+  <form id="login" class="card">
+    <h2>Entrar</h2>
+    <input id="email" type="email" placeholder="E-mail" autocomplete="username" required>
+    <input id="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
+    <button type="submit" style="width:100%">Entrar</button>
+    <div class="erro" id="erroLogin"></div>
+  </form>
+
+  <section id="painel" hidden>
+    <div class="card">
+      <div class="abas" id="abas"></div>
+      <div class="filtros">
+        <select id="fAno"></select>
+        <select id="fMes"></select>
+        <button class="sec" id="baixar">Baixar JSON (todas as tabelas)</button>
+        <span class="resumo" id="resumo"></span>
+      </div>
+      <div class="tabela"><table id="tabela"></table></div>
+      <div class="erro" id="erroDados"></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  const SUPABASE_URL = 'https://nsuawtxahbsivvhgxqlb.supabase.co';
+  const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5zdWF3dHhhaGJzaXZ2aGd4cWxiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0NDQxNTcsImV4cCI6MjA5NjAyMDE1N30.y0mEk8Iee5xXpVr7wUgrqYIDKNLUDSZfxdetsDYbNnE';
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const TABELAS = ['fixos', 'variaveis', 'receitas', 'parcelas', 'metas'];
+  const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  let dados = {};
+  let atual = 'fixos';
+
+  const $ = (id) => document.getElementById(id);
+
+  $('login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('erroLogin').textContent = '';
+    const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('senha').value });
+    if (error) { $('erroLogin').textContent = 'E-mail ou senha incorretos.'; return; }
+    iniciar();
+  });
+
+  $('sair').addEventListener('click', async () => { await db.auth.signOut(); location.reload(); });
+
+  $('baixar').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({ gerado_em: new Date().toISOString(), dados }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'finapp-dados.json';
+    a.click();
+  });
+
+  $('fAno').addEventListener('change', desenhar);
+  $('fMes').addEventListener('change', desenhar);
+
+  async function carregar(tabela) {
+    const linhas = [];
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await db.from(tabela).select('*').order('id').range(inicio, inicio + 999);
+      if (error) throw new Error(`${tabela}: ${error.message}`);
+      linhas.push(...data);
+      if (data.length < 1000) break;
+    }
+    return linhas;
+  }
+
+  async function iniciar() {
+    $('login').hidden = true;
+    $('painel').hidden = false;
+    $('sair').hidden = false;
+    try {
+      for (const t of TABELAS) dados[t] = await carregar(t);
+    } catch (err) {
+      $('erroDados').textContent = 'Erro ao carregar: ' + err.message;
+    }
+    $('abas').innerHTML = TABELAS.map(t => `<button data-t="${t}">${t} (${(dados[t] || []).length})</button>`).join('');
+    $('abas').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { atual = b.dataset.t; montarFiltros(); desenhar(); }));
+    montarFiltros();
+    desenhar();
+  }
+
+  function valores(campo) {
+    return [...new Set((dados[atual] || []).map(l => l[campo]).filter(v => v !== null && v !== undefined))]
+      .sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true }));
+  }
+
+  function montarFiltros() {
+    const linhas = dados[atual] || [];
+    const temAno = linhas.some(l => 'ano' in l);
+    const campoMes = linhas.some(l => 'mes' in l) ? 'mes' : (linhas.some(l => 'mes_inicio' in l) ? 'mes_inicio' : null);
+    $('fAno').hidden = !temAno;
+    $('fMes').hidden = !campoMes;
+    $('fAno').innerHTML = '<option value="">Todos os anos</option>' + (temAno ? valores('ano').map(v => `<option>${v}</option>`).join('') : '');
+    $('fMes').innerHTML = '<option value="">Todos os meses</option>' + (campoMes ? valores(campoMes).map(v => `<option>${v}</option>`).join('') : '');
+    $('fMes').dataset.campo = campoMes || '';
+  }
+
+  function esc(v) {
+    return String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function desenhar() {
+    document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.t === atual));
+    const ano = $('fAno').value, mes = $('fMes').value, campoMes = $('fMes').dataset.campo;
+    const linhas = (dados[atual] || []).filter(l =>
+      (!ano || String(l.ano) === ano) && (!mes || String(l[campoMes]) === mes));
+    const colunas = linhas.length ? Object.keys(linhas[0]) : Object.keys((dados[atual] || [])[0] || {});
+    const total = linhas.reduce((s, l) => s + (Number(l.valor) || 0), 0);
+    $('resumo').textContent = `${linhas.length} linhas` + (colunas.includes('valor') ? ` · total ${brl.format(total)}` : '');
+    $('tabela').innerHTML =
+      '<thead><tr>' + colunas.map(c => `<th>${esc(c)}</th>`).join('') + '</tr></thead><tbody>' +
+      linhas.map(l => '<tr>' + colunas.map(c => {
+        const v = l[c];
+        if (c === 'valor' && v !== null) return `<td class="num">${brl.format(Number(v))}</td>`;
+        return `<td>${v === null || v === undefined ? '' : esc(v)}</td>`;
+      }).join('') + '</tr>').join('') + '</tbody>';
+  }
+
+  db.auth.getSession().then(({ data }) => { if (data.session) iniciar(); });
+</script>
+</body>
+</html>
