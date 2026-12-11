@@ -1624,7 +1624,8 @@
             if (!grupos[cat]) grupos[cat] = [];
             grupos[cat].push(v);
         });
-        const gruposGerais = Object.entries(grupos);
+        const somaItens = itens => itens.reduce((s, v) => s + Number(v.valor), 0);
+        const gruposGerais = Object.entries(grupos).sort((a, b) => somaItens(b[1]) - somaItens(a[1]));
         const totalGeral = gruposGerais.reduce((s, [, itens]) => s + itens.reduce((ss, v) => ss + Number(v.valor), 0), 0);
         document.getElementById('varTotalGeral').textContent = fmt(totalGeral);
         const stMetas = filtroVarGrupo === 'dela' ? {} : statusMetasDoMesApp();
