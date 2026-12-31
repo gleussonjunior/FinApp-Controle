@@ -772,6 +772,7 @@
         <div class="form-group"><label>Valor (R$)</label><input type="number" id="fixoValor" placeholder="0,00" step="0.01" min="0"></div>
         <div class="form-group"><label>Categoria</label><select id="fixoCategoria"></select></div>
         <div class="form-group"><label>Mês</label><select id="fixoMes"></select></div>
+        <div class="form-group"><label>Ano</label><select id="fixoAno"></select></div>
         <div class="form-group"><label>Observação</label><input type="text" id="fixoObs" placeholder="Ex: Nubank · débito dia 10"></div>
         <button class="btn" id="btnSalvarFixo">Salvar</button>
     </div>
@@ -977,6 +978,15 @@
         });
     }
 
+    function preencherAnos(selectId, selecionado = anoAtual) {
+        const ultimo = Math.max(2028, selecionado, new Date().getFullYear() + 1);
+        const sel = document.getElementById(selectId);
+        sel.innerHTML = '';
+        for (let a = Math.min(ANO_LEGADO, selecionado); a <= ultimo; a++) {
+            sel.add(new Option(a, a, false, a === selecionado));
+        }
+    }
+
     function mudarTela(telaId) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         document.getElementById(telaId).classList.add('active');
@@ -1135,6 +1145,7 @@
     function abrirModalFixo(id = null) {
         fixoEditandoId = id;
         preencherMeses('fixoMes');
+        preencherAnos('fixoAno');
         document.getElementById('modalFixoTitle').textContent = id ? 'Editar Fixo' : 'Adicionar Fixo';
         if (id) {
             db.from('fixos').select('*').eq('id', id).single().then(({ data, error }) => {
@@ -1144,6 +1155,7 @@
                 document.getElementById('fixoObs').value   = data.obs   || '';
                 const mes = (data.mes === null || data.mes === undefined || data.mes === 'atual') ? mesAtual : Number(data.mes);
                 document.getElementById('fixoMes').value = mes;
+                preencherAnos('fixoAno', data.ano ? Number(data.ano) : anoAtual);
                 preencherCategoriaFixo(data.categoria || 'Outros');
                 tipoFixoAtual = data.tipo || 'casal';
                 document.querySelectorAll('#tipoFixoSelect .category-pill').forEach(p => {
@@ -1250,6 +1262,7 @@
         const valor     = parseFloat(document.getElementById('fixoValor')?.value || '0');
         const mesEl     = document.getElementById('fixoMes');
         const mes       = mesEl ? parseInt(mesEl.value) : mesAtual;
+        const ano       = Number(document.getElementById('fixoAno').value) || anoAtual;
         const catEl     = document.getElementById('fixoCategoria');
         const categoria = catEl?.value || 'Outros';
         const obs       = (document.getElementById('fixoObs')?.value || '').trim();
@@ -1261,10 +1274,10 @@
         try {
             let supaError;
             if (fixoEditandoId) {
-                const res = await db.from('fixos').update(payload).eq('id', fixoEditandoId);
+                const res = await db.from('fixos').update(comAno(payload, ano)).eq('id', fixoEditandoId);
                 supaError = res.error;
             } else {
-                const res = await db.from('fixos').insert([comAno(payload, anoAtual)]);
+                const res = await db.from('fixos').insert([comAno(payload, ano)]);
                 supaError = res.error;
             }
             if (supaError) { mostrarConfirmacao('Não salvou', supaError.message || JSON.stringify(supaError), 'error'); return; }
